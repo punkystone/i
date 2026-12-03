@@ -2,11 +2,11 @@ package main
 
 import (
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -79,9 +79,12 @@ func handleUpload(w http.ResponseWriter, r *http.Request, logger *slog.Logger, u
 	if index != -1 {
 		extension = filename[index:]
 	}
-	idBytes := make([]byte, idLength)
-	_, _ = rand.Read(idBytes)
-	id := base64.RawURLEncoding.EncodeToString(idBytes)[:idLength]
+	id, err := fileName(idLength)
+	if err != nil {
+		logger.Error("error while creating id", "error", err)
+		http.Error(w, "error while creating id: "+err.Error(), http.StatusBadRequest)
+		return
+	}
 	savePath := filepath.Join(uploadsDirectory, id) + extension
 	savedFile, err := os.Create(savePath)
 	if err != nil {
@@ -161,4 +164,18 @@ func collectGarbage(logger *slog.Logger, uploadsDirectory string, maxAge int) {
 			logger.Info("removed old file", "info", filename)
 		}
 	}
+}
+
+func fileName(length int) (string, error) {
+	const alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	result := make([]byte, length)
+	max := big.NewInt(int64(len(alphabet)))
+	for i := range result {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", err
+		}
+		result[i] = alphabet[n.Int64()]
+	}
+	return string(result), nil
 }
